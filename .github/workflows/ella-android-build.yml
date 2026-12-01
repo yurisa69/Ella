@@ -122,7 +122,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C src/brave describe --tags --exact-match)" = "v1.100.61"
-          test -f src/.gclient_entries
+          test -f .gclient_entries
           echo "Brave Core：$(git -C src/brave describe --tags --exact-match)"
           echo "Chromium 版本：$(cat src/src/chrome/VERSION)"
           echo "同步目录占用：$(du -sh src | cut -f1)"
