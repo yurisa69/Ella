@@ -124,7 +124,8 @@ jobs:
           test "$(git -C src/brave describe --tags --exact-match)" = "v1.100.61"
           test -f .gclient_entries
           echo "Brave Core：$(git -C src/brave describe --tags --exact-match)"
-          echo "Chromium 版本：$(cat src/src/chrome/VERSION)"
+          test -f src/chrome/VERSION
+          echo "Chromium 版本：$(cat src/chrome/VERSION)"
           echo "同步目录占用：$(du -sh src | cut -f1)"
           free -h
           df -h /
@@ -141,7 +142,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo ./src/src/build/install-build-deps.sh --android
+          test -f src/build/install-build-deps.sh
+          sudo ./src/build/install-build-deps.sh --android
           df -h /
 
       - name: 应用 Ella 名称与品牌配置
