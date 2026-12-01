@@ -1,0 +1,237 @@
+name: Ella Android ARM64 构建
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ella-android-arm64-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建 Ella Android ARM64 APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: 获取 Ella 构建配置
+        uses: actions/checkout@v4
+
+      - name: 清理 Runner 中无关的预装工具
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/powershell \
+            /usr/local/share/chromium \
+            /usr/local/share/chromedriver-linux64 \
+            /usr/local/share/edge_driver \
+            /usr/local/share/gecko_driver \
+            /usr/share/miniconda \
+            /usr/local/julia* \
+            /opt/pipx
+          sudo apt-get clean
+          df -h /
+
+      - name: 安装 Node.js 26
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.13.1
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.28.11
+          run_install: false
+
+      - name: 检查构建工具与初始磁盘空间
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          pnpm --version
+          python3 --version
+          java -version
+          echo "CPU: $(nproc)"
+          free -h
+
+          ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$ANDROID_HOME/platform-tools" ] || [ ! -d "$ANDROID_HOME/ndk" ]; then
+            echo "::error::Runner 未检测到完整 Android SDK/NDK。"
+            exit 20
+          fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+
+          available_bytes="$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')"
+          available_gib="$(awk -v bytes="$available_bytes" 'BEGIN { printf "%.2f", bytes / 1024 / 1024 / 1024 }')"
+          echo "清理后可用磁盘：${available_gib} GiB"
+          if [ "$available_bytes" -lt $((90 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::初始可用磁盘不足 90 GiB，停止本次构建准备。"
+            exit 21
+          fi
+
+      - name: 获取 Brave Core v1.100.61
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p src
+          git clone --depth 1 --branch v1.100.61 https://github.com/brave/brave-core.git src/brave
+          test "$(git -C src/brave describe --tags --exact-match)" = "v1.100.61"
+
+      - name: 同步 Chromium 与 Android ARM64 依赖
+        shell: bash
+        run: |
+          set -uo pipefail
+          echo "目标：Chromium 158.0.8127.92 / Android arm64"
+          setsid pnpm --dir src/brave run init --target_os=android --target_arch=arm64 --no-history &
+          sync_pid=$!
+          echo "同步进程 PID：$sync_pid"
+
+          while kill -0 "$sync_pid" 2>/dev/null; do
+            available_bytes="$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')"
+            available_gib="$(awk -v bytes="$available_bytes" 'BEGIN { printf "%.2f", bytes / 1024 / 1024 / 1024 }')"
+            echo "同步期间可用磁盘：${available_gib} GiB"
+
+            if [ "$available_bytes" -lt $((20 * 1024 * 1024 * 1024)) ]; then
+              echo "::error::可用磁盘低于 20 GiB，终止同步。"
+              kill -TERM -- "-$sync_pid" 2>/dev/null || true
+              sleep 10
+              kill -KILL -- "-$sync_pid" 2>/dev/null || true
+              wait "$sync_pid" 2>/dev/null || true
+              exit 42
+            fi
+            sleep 30
+          done
+
+          wait "$sync_pid"
+          sync_status=$?
+          echo "源码同步退出码：$sync_status"
+          exit "$sync_status"
+
+      - name: 检查同步结果与编译前磁盘空间
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C src/brave describe --tags --exact-match)" = "v1.100.61"
+          test -f src/.gclient_entries
+          echo "Brave Core：$(git -C src/brave describe --tags --exact-match)"
+          echo "Chromium 版本：$(cat src/src/chrome/VERSION)"
+          echo "同步目录占用：$(du -sh src | cut -f1)"
+          free -h
+          df -h /
+
+          available_bytes="$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')"
+          available_gib="$(awk -v bytes="$available_bytes" 'BEGIN { printf "%.2f", bytes / 1024 / 1024 / 1024 }')"
+          echo "同步后可用磁盘：${available_gib} GiB"
+          if [ "$available_bytes" -lt $((45 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::同步后可用磁盘不足 45 GiB，停止编译以避免耗尽 Runner。"
+            exit 43
+          fi
+
+      - name: 安装 Chromium Android 构建依赖
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo ./src/src/build/install-build-deps.sh --android
+          df -h /
+
+      - name: 应用 Ella 名称与品牌配置
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ella-brand-android.py
+          grep -n -A2 'name="IDS_PRODUCT_NAME"' src/brave/app/brave_strings.grd | head -n 6
+          grep -n -A2 'name="IDS_SHORT_PRODUCT_NAME"' src/brave/app/brave_strings.grd | head -n 6
+          grep -E '^(PRODUCT_FULLNAME|PRODUCT_SHORTNAME)=' src/brave/app/theme/brave/BRANDING
+
+      - name: 编译 Ella Android ARM64 APK
+        shell: bash
+        env:
+          NINJA_CORE_ADDITION: "-2"
+          JAVA_OPTS: "-Xmx4G"
+        run: |
+          set -uo pipefail
+          available_bytes="$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')"
+          if [ "$available_bytes" -lt $((35 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::编译前可用磁盘不足 35 GiB，停止编译。"
+            exit 44
+          fi
+
+          echo "Ninja 并发：2"
+          echo "Android application ID：com.ella.browser"
+          setsid pnpm --dir src/brave run build Release \
+            --target_os=android \
+            --target_arch=arm64 \
+            --target_android_output_format=apk \
+            --gn 'chrome_public_manifest_package:"com.ella.browser"' \
+            --gn 'symbol_level:0' \
+            --gn 'blink_symbol_level:0' &
+          build_pid=$!
+          echo "编译进程 PID：$build_pid"
+
+          while kill -0 "$build_pid" 2>/dev/null; do
+            available_bytes="$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')"
+            available_gib="$(awk -v bytes="$available_bytes" 'BEGIN { printf "%.2f", bytes / 1024 / 1024 / 1024 }')"
+            echo "编译期间可用磁盘：${available_gib} GiB"
+
+            if [ "$available_bytes" -lt $((12 * 1024 * 1024 * 1024)) ]; then
+              echo "::error::可用磁盘低于 12 GiB，终止编译以保护 Runner。"
+              kill -TERM -- "-$build_pid" 2>/dev/null || true
+              sleep 15
+              kill -KILL -- "-$build_pid" 2>/dev/null || true
+              wait "$build_pid" 2>/dev/null || true
+              exit 45
+            fi
+            sleep 30
+          done
+
+          wait "$build_pid"
+          build_status=$?
+          echo "APK 编译退出码：$build_status"
+          exit "$build_status"
+
+      - name: 验证并命名 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_apk="src/out/android_Release_arm64/apks/BraveMonoarm64.apk"
+          test -s "$source_apk"
+
+          build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          test -x "$build_tools/aapt"
+          badging="$("$build_tools/aapt" dump badging "$source_apk")"
+          printf '%s\n' "$badging" | grep -F "package: name='com.ella.browser'"
+          printf '%s\n' "$badging" | grep -F "application-label:'Ella'"
+
+          mkdir -p dist
+          cp "$source_apk" dist/Ella-arm64.apk
+          sha256sum dist/Ella-arm64.apk
+          ls -lh dist/Ella-arm64.apk
+
+      - name: 上传 Ella ARM64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ella-arm64
+          path: dist/Ella-arm64.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: 汇总 Runner 资源
+        if: always()
+        shell: bash
+        run: |
+          echo "===== Runner 资源 ====="
+          nproc
+          free -h
+          df -h /
+          echo "===== APK 文件 ====="
+          ls -lh dist/Ella-arm64.apk 2>/dev/null || true
