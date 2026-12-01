@@ -1,0 +1,96 @@
+name: Runner 容量探测
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-capacity-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: 检查标准 Ubuntu Runner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: 清理前检查环境
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "===== 系统 ====="
+          uname -a
+          echo "CPU: $(nproc) 核"
+          echo
+          echo "===== 内存 ====="
+          free -h
+          echo
+          echo "===== 根分区 ====="
+          df -hT /
+          df -B1 --output=size,used,avail /
+          echo
+          echo "===== 主要目录占用 ====="
+          sudo du -xhd1 /usr /opt /home /var 2>/dev/null | sort -h | tail -n 40 || true
+
+      - name: 清理不参与 Android 构建的预装工具
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # 保留 Android SDK/NDK、Java、Clang、Python、Node 和 Git。
+          # 只删除本次临时 Runner 中与 Brave Android 构建无关的预装工具。
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/powershell \
+            /usr/local/share/chromium \
+            /usr/local/share/chromedriver-linux64 \
+            /usr/local/share/edge_driver \
+            /usr/local/share/gecko_driver \
+            /usr/share/miniconda \
+            /usr/local/julia* \
+            /opt/pipx
+
+          sudo apt-get clean
+          echo "清理完成。Android SDK/NDK 和编译工具链未主动删除。"
+
+      - name: 清理后检查构建条件
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "===== 系统 ====="
+          uname -a
+          echo "CPU: $(nproc) 核"
+          echo
+          echo "===== 内存 ====="
+          free -h
+          echo
+          echo "===== 根分区 ====="
+          df -hT /
+          df -B1 --output=size,used,avail /
+          available_bytes="$(df -B1 --output=avail / | tail -n 1 | tr -d ' ')"
+          available_gib="$(awk -v bytes="$available_bytes" 'BEGIN { printf "%.2f", bytes / 1024 / 1024 / 1024 }')"
+          echo "清理后可用磁盘：${available_gib} GiB"
+          echo
+          echo "===== 构建工具 ====="
+          printf "Node: "
+          node --version || true
+          printf "Python: "
+          python3 --version || true
+          printf "Java: "
+          java -version 2>&1 | head -n 1 || true
+          printf "Clang: "
+          clang --version 2>/dev/null | head -n 1 || true
+          printf "Android SDK: "
+          test -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}" && echo "存在" || echo "未检测到"
+          printf "Android NDK: "
+          test -d "${ANDROID_NDK:-/usr/local/lib/android/sdk/ndk}" && echo "存在" || echo "未检测到"
+          echo
+          echo "===== 主要目录占用 ====="
+          sudo du -xhd1 /usr /opt /home /var 2>/dev/null | sort -h | tail -n 40 || true
