@@ -170,7 +170,7 @@ jobs:
 
           echo "Ninja 并发：2"
           echo "Android application ID：com.ella.browser"
-          setsid pnpm --dir src/brave run build Release \
+          setsid pnpm --dir src/brave run build Static \
             --target_os=android \
             --target_arch=arm64 \
             --target_android_output_format=apk \
@@ -205,7 +205,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          source_apk="src/out/android_Release_arm64/apks/BraveMonoarm64.apk"
+          gn_args="src/out/android_Static_arm64/args_generated.gni"
+          test -s "$gn_args"
+          grep -Fx 'is_official_build=false' "$gn_args"
+          grep -Fx 'is_debug=false' "$gn_args"
+          grep -Fx 'is_component_build=false' "$gn_args"
+          source_apk="src/out/android_Static_arm64/apks/BraveMonoarm64.apk"
           test -s "$source_apk"
 
           build_tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
