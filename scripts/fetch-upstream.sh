@@ -176,4 +176,7 @@ python3 "$ROOT/patches/ella-stage-icon.py"
 # 补丁8：删 AI 控制/数据收集/Firefox 实验室/远程改进/赞助商网站/Play 评分/自带翻译
 python3 "$ROOT/patches/ella-stage-remove-features.py"
 
+# 补丁9：推荐扩展加 Tampermonkey、Immersive Translate，介绍中文化
+python3 "$ROOT/patches/ella-stage-addons.py"
+
 echo "上游取片完成：$DEST"
