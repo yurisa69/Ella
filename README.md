@@ -1,0 +1,1 @@
+# Ella\n\n正式版火狐（Fenix 162.0.2）壳子，包名 com.ella.browser，arm64 稳定版发行。构建时按 upstream.lock 稀疏取上游 mobile/android 打补丁。\n
