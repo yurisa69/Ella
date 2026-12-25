@@ -157,4 +157,7 @@ p.write_text(s)
 print("release 签名注入补丁已应用")
 PY
 
+# 补丁6：删遥测（能删删干净、不能删关闭，崩溃本地接管保留）
+python3 "$ROOT/patches/ella-stage-telemetry.py"
+
 echo "上游取片完成：$DEST"
