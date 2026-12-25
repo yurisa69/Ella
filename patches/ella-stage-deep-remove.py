@@ -254,7 +254,7 @@ for obj, label in [
 ]:
     sub_re(
         PFI,
-        r"\n    /\*\*.*?\*/\n    object " + obj + r" :\n        PreferenceFileInformation\(.*?\n        \)\n",
+        r"\n    /\*\*(?:(?!\n    object ).)*?\*/\n    object " + obj + r" :\n        PreferenceFileInformation\(.*?\n        \)\n",
         "\n",
         label,
     )
@@ -549,7 +549,7 @@ for marker, label in [
     ("private fun isEligibleForStories", "记录上下文删故事资格"),
 ]:
     # 表达式函数无大括号或单行，用正则删到空行
-    sub_re(RNC, r"\n        (?:/\*\*.*?\*/\n        )?" + re.escape(marker) + r".*?(?=\n\n)", "", label)
+    sub_re(RNC, r"\n        (?:/\*\*(?:(?!\n\n).)*?\*/\n        )?" + re.escape(marker) + r".*?(?=\n\n)", "", label)
 
 # ---------------------------------------------------------------- 评分：状态层与主页
 AA = "java/org/mozilla/fenix/components/appstate/AppAction.kt"
@@ -1044,7 +1044,7 @@ for marker, label in [
     ("val showSponsoredStories: Boolean", "条款数据删赞助故事声明"),
     ("val showStoriesFeature: Boolean", "条款数据删故事声明"),
 ]:
-    sub_re(TOUD, r"\n    /\*\*.*?\*/\n    " + re.escape(marker) + r"\n", "\n", label)
+    sub_re(TOUD, r"\n    /\*\*(?:(?!\n\n).)*?\*/\n    " + re.escape(marker) + r"\n", "\n", label)
 for marker, label in [
     ("override val showSponsoredShortcuts: Boolean", "条款数据删赞助快捷方式实现"),
     ("override val showShortcutsFeature: Boolean", "条款数据删快捷方式实现"),
@@ -1301,7 +1301,7 @@ for marker, label in [
     ("fun onSettingsClicked()", "交互器删设置声明"),
     ("fun onSponsorPrivacyClicked()", "交互器删赞助隐私声明"),
 ]:
-    sub_re(TSI, r"\n    /\*\*.*?\*/\n    " + re.escape(marker) + r"\n", "\n", label)
+    sub_re(TSI, r"\n    /\*\*(?:(?!\n\n).)*?\*/\n    " + re.escape(marker) + r"\n", "\n", label)
 for marker, label in [
     ("override fun onTopSiteImpression", "交互器删曝光实现"),
     ("override fun onSettingsClicked", "交互器删设置实现"),
@@ -1532,7 +1532,7 @@ BSA = "java/org/mozilla/fenix/browser/store/BrowserScreenAction.kt"
 del_lines(BSA, ["import org.mozilla.fenix.browser.PageTranslationStatus"], "浏览器动作删翻译导入")
 sub_re(
     BSA,
-    r"\n    /\*\*.*?data class PageTranslationStatusUpdated\(val pageTranslationStatus: PageTranslationStatus\) : BrowserScreenAction\(\)\n",
+    r"\n    /\*\*(?:(?!\n\n).)*?data class PageTranslationStatusUpdated\(val pageTranslationStatus: PageTranslationStatus\) : BrowserScreenAction\(\)\n",
     "\n",
     "浏览器动作删翻译状态更新",
 )
@@ -1935,14 +1935,15 @@ del_lines("java/org/mozilla/fenix/FenixApplication.kt", ['import org.mozilla.fen
 del_lines("java/org/mozilla/fenix/browser/BrowserFragment.kt", ['import org.mozilla.fenix.components.appstate.AppAction.SnackbarAction', 'import org.mozilla.fenix.ext.navigateSafe', 'import org.mozilla.fenix.nimbus.FxNimbus'], "无用导入清理 BrowserFragment.kt")
 del_lines("java/org/mozilla/fenix/components/Components.kt", ['import org.mozilla.gecko.search.SearchWidgetProvider'], "无用导入清理 Components.kt")
 del_lines("java/org/mozilla/fenix/components/Core.kt", ['import java.util.concurrent.TimeUnit', 'import mozilla.components.support.base.worker.Frequency'], "无用导入清理 Core.kt")
-del_lines("java/org/mozilla/fenix/experiments/RecordedNimbusContext.kt", ['import android.content.Context', 'import androidx.core.app.NotificationManagerCompat', 'import java.io.File', 'import kotlinx.coroutines.flow.first', 'import mozilla.components.support.base.ext.areNotificationsEnabledSafe', 'import mozilla.components.support.base.ext.isNotificationChannelEnabled', 'import mozilla.components.support.locale.LocaleManager', 'import mozilla.components.support.locale.LocaleManager.getSystemDefault', 'import mozilla.components.support.utils.ext.packageManagerCompatHelper', 'import org.mozilla.experiments.nimbus.NIMBUS_DATA_DIR', 'import org.mozilla.experiments.nimbus.NimbusDeviceInfo', 'import org.mozilla.experiments.nimbus.internal.getCalculatedAttributes', 'import org.mozilla.fenix.ext.components', 'import org.mozilla.fenix.onboarding.MARKETING_CHANNEL_ID', 'import org.mozilla.fenix.perf.runBlockingIncrement', 'import org.mozilla.fenix.termsofuse.experimentation.TermsOfUseAdvancedTargetingHelper', 'import org.mozilla.fenix.termsofuse.experimentation.utils.DefaultTermsOfUseDataProvider', 'import org.mozilla.fenix.utils.Settings'], "无用导入清理 RecordedNimbusContext.kt")
+# RecordedNimbusContext.create() 保留，其余导入仍被使用；只删 AI 封锁读取去掉的两个
+del_lines("java/org/mozilla/fenix/experiments/RecordedNimbusContext.kt", ['import kotlinx.coroutines.flow.first', 'import org.mozilla.fenix.perf.runBlockingIncrement'], "无用导入清理 RecordedNimbusContext.kt")
 del_lines("java/org/mozilla/fenix/nimbus/NimbusBranchesFragment.kt", ['import androidx.navigation.fragment.findNavController'], "无用导入清理 NimbusBranchesFragment.kt")
 del_lines("java/org/mozilla/fenix/settings/SettingsFragment.kt", ['import org.mozilla.fenix.ext.openInNewTab'], "无用导入清理 SettingsFragment.kt")
-del_lines("java/org/mozilla/fenix/browser/store/BrowserScreenAction.kt", ['import org.mozilla.fenix.browser.ReaderModeStatus'], "无用导入清理 BrowserScreenAction.kt")
+# BrowserScreenAction.ReaderModeStatusUpdated 保留，ReaderModeStatus 导入不能删（构建#6 级联根源）
 del_lines("java/org/mozilla/fenix/components/toolbar/BrowserToolbarMiddleware.kt", ['import org.mozilla.fenix.components.appstate.AppAction.SnackbarAction.SnackbarDismissed'], "无用导入清理 BrowserToolbarMiddleware.kt")
 del_lines("java/org/mozilla/fenix/home/pocket/StoriesFragment.kt", ['import androidx.lifecycle.lifecycleScope'], "无用导入清理 StoriesFragment.kt")
 del_lines("java/org/mozilla/fenix/home/pocket/ui/Stories.kt", ['import androidx.compose.foundation.layout.fillMaxWidth', 'import androidx.compose.ui.res.stringResource', 'import org.mozilla.fenix.R'], "无用导入清理 Stories.kt")
-del_lines("java/org/mozilla/fenix/settings/settingssearch/PreferenceFileInformation.kt", ['import org.mozilla.fenix.R'], "无用导入清理 PreferenceFileInformation.kt")
+# PreferenceFileInformation 的 R 导入保留：其余对象仍引用 R（构建#6 误删根源）
 
 # ---------------------------------------------------------------- 偏好键与专用字符串
 def main_files():

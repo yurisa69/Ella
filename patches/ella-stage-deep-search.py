@@ -781,8 +781,7 @@ patch(MAIN / "home/toolbar/BrowserToolbarMiddleware.kt", "import kotlinx.corouti
 patch(MAIN / "widget/glance/SearchBarWidgets.kt",
       "private val dividerWidth = 1.dp\nprivate val dividerHeight = 24.dp\n", "",
       "Glance 删分隔线尺寸")
-patch(MAIN / "widget/glance/SearchBarWidgets.kt", "import androidx.glance.layout.width\n", "",
-      "Glance 删 width 导入")
+# width 导入保留：同文件 Spacer(GlanceModifier.width(...)) 仍有 3 处用法，删之未解析（构建#6）
 
 
 patch(MAIN / "search/BrowserToolbarSearchMiddleware.kt", "import android.content.Intent\n", "",
