@@ -96,9 +96,19 @@ assert s.count('applicationId "org.mozilla"')==1
 s=s.replace('applicationId "org.mozilla"','applicationId "com.ella.browser"')
 for suf in ['applicationIdSuffix ".fenix.debug"','applicationIdSuffix ".fenix"','applicationIdSuffix ".firefox_beta"','applicationIdSuffix ".firefox"']:
     s=s.replace(suf+'\n','')
+assert s.count('"sharedUserId": "org.mozilla.firefox.sharedID",')==2
 s=s.replace('"sharedUserId": "org.mozilla.firefox.sharedID",\n','')
 assert "org.mozilla.firefox.sharedID" not in s
 p.write_text(s)
+# 清单侧同步删 sharedUserId 属性，否则 ${sharedUserId} 占位无值，
+# processReleaseMainManifest 直接失败（只删 build.gradle 占位值不够）。
+for rel in ["mobile/android/fenix/app/src/release/AndroidManifest.xml","mobile/android/fenix/app/src/beta/AndroidManifest.xml"]:
+    q=Path(rel); t=q.read_text()
+    assert t.count('android:sharedUserId="${sharedUserId}"')==1, rel
+    t=t.replace('    android:sharedUserId="${sharedUserId}"\n','')
+    t=t.replace('    android:sharedUserMaxSdkVersion="32"\n','')
+    assert "${sharedUserId}" not in t and "sharedUserMaxSdkVersion" not in t, rel
+    q.write_text(t)
 for rel in ["mobile/android/fenix/app/src/main/res/values/static_strings.xml","mobile/android/fenix/app/src/release/res/values/static_strings.xml"]:
     q=Path(rel); t=q.read_text()
     import re
