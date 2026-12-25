@@ -170,4 +170,7 @@ PY
 # 补丁6：删遥测（能删删干净、不能删关闭，崩溃本地接管保留）
 python3 "$ROOT/patches/ella-stage-telemetry.py"
 
+# 补丁7：默认图标换 Firefox Focus 紫狐狸
+python3 "$ROOT/patches/ella-stage-icon.py"
+
 echo "上游取片完成：$DEST"
