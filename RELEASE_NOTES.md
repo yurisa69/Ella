@@ -1,3 +1,5 @@
 # Ella 162.0.2
 
-- 推荐扩展在 AdGuard AdBlocker 下方新增 Tampermonkey 和 Immersive Translate，推荐页插件介绍改为中文（名字保持原名）。
+- 默认图标全局换紫狐狸，定制页默认与备选图标同步替换。
+- 彻底删除 AI 控制、数据收集、Firefox 实验室、远程改进、赞助商网站、Google Play 评分和自带翻译。
+- 彻底删除 Perplexity、百度搜索引擎、语音搜索、搜索建议、热门建议和隐私浏览搜索建议。

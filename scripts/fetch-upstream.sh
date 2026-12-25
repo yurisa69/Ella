@@ -170,13 +170,23 @@ PY
 # 补丁6：删遥测（能删删干净、不能删关闭，崩溃本地接管保留）
 python3 "$ROOT/patches/ella-stage-telemetry.py"
 
-# 补丁7：默认图标换 Firefox Focus 紫狐狸
+# 补丁7：图标全局换 Firefox Focus 紫狐狸（含定制页预览）
 python3 "$ROOT/patches/ella-stage-icon.py"
 
 # 补丁8：删 AI 控制/数据收集/Firefox 实验室/远程改进/赞助商网站/Play 评分/自带翻译
 python3 "$ROOT/patches/ella-stage-remove-features.py"
 
+
 # 补丁9：推荐扩展加 Tampermonkey、Immersive Translate，介绍中文化
 python3 "$ROOT/patches/ella-stage-addons.py"
+
+# 补丁10：删 Perplexity/百度引擎/语音搜索/搜索建议/热门建议/隐私搜索建议
+python3 "$ROOT/patches/ella-stage-search-clean.py"
+
+# 补丁10b：搜索项深删代码/接线/残留
+python3 "$ROOT/patches/ella-stage-deep-search.py"
+
+# 补丁11：七项深删代码/导航/片段/引用
+python3 "$ROOT/patches/ella-stage-deep-remove.py"
 
 echo "上游取片完成：$DEST"
