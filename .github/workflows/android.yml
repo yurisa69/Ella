@@ -1,0 +1,198 @@
+name: Ella Android
+
+on:
+  workflow_dispatch:
+
+# 构建成功后用 gh release create 发行 APK，需要写权限
+permissions:
+  contents: write
+
+concurrency:
+  group: ella-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 正式版构建 arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      MOZ_BUILD_DATE: "20261218144139"
+      GRADLE_OPTS: "-Xmx2g -Dorg.gradle.daemon=false"
+    steps:
+      - name: 检出 Ella
+        uses: actions/checkout@v4
+
+      # 加密 keystore 的 base64 随仓库 patches/ella-release.keystore.b64 分发
+      # （PKCS12 本身强密码加密），只需一个 Secret 存密码，别名固定 Ella。
+      - name: 检查签名 Secret 是否配置
+        env:
+          ELLA_KEYSTORE_PASSWORD: ${{ secrets.ELLA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ELLA_KEYSTORE_PASSWORD" ]; then
+            echo "::error::签名未配置：缺少 Secret ELLA_KEYSTORE_PASSWORD，请在仓库 Settings → Secrets and variables → Actions 添加后再构建"
+            exit 1
+          fi
+          test -s patches/ella-release.keystore.b64 || {
+            echo "::error::签名未配置：仓库缺 patches/ella-release.keystore.b64"; exit 1; }
+          echo "签名配置齐全"
+
+      - name: 读取版本号
+        id: version
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC1091
+          source upstream.lock
+          test -n "$fenix_version"
+          echo "version=$fenix_version" >> "$GITHUB_OUTPUT"
+          echo "版本号：$fenix_version（上游 $upstream_tag）"
+
+      - name: 释放磁盘并记录资源
+        run: |
+          df -h
+          nproc
+          free -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost \
+            /usr/local/lib/android/sdk/ndk /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: 配置 JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: 还原签名密钥并校验
+        env:
+          ELLA_KEYSTORE_PASSWORD: ${{ secrets.ELLA_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/ella-release.keystore"
+          base64 -d patches/ella-release.keystore.b64 > "$keystore"
+          chmod 600 "$keystore"
+          echo "ELLA_KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+          cert="$(keytool -list -v -keystore "$keystore" -storetype PKCS12 \
+            -storepass "$ELLA_KEYSTORE_PASSWORD" -alias Ella)"
+          echo "$cert" | grep -E 'Alias name|Owner:|Valid from'
+          if ! echo "$cert" | grep -q 'Owner: CN=Ella'; then
+            echo "::error::签名不一致：keystore 证书不是 CN=Ella，请检查 patches/ella-release.keystore.b64 是否为 Ella 固定签名"
+            exit 1
+          fi
+          echo "签名密钥校验通过：CN=Ella"
+
+      - name: 接受 Android SDK 许可
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          ls "$ANDROID_HOME/platforms" || true
+
+      - name: Gradle 缓存
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ella-gradle-FIREFOX_162_0_2_RELEASE-${{ hashFiles('upstream.lock', 'patches/ella-mozconfig.gradle', 'scripts/fetch-upstream.sh') }}
+          restore-keys: |
+            ella-gradle-FIREFOX_162_0_2_RELEASE-
+
+      - name: 稀疏取上游并应用补丁
+        run: bash scripts/fetch-upstream.sh "$GITHUB_WORKSPACE/upstream"
+
+      - name: 创建 Glean parser venv
+        run: |
+          set -euo pipefail
+          python3 -m venv upstream/objdir-ella/glean-venv
+          upstream/objdir-ella/glean-venv/bin/python -m pip install --disable-pip-version-check glean-parser==22.1.2
+          upstream/objdir-ella/glean-venv/bin/python -c "import glean_parser; print('glean_parser import OK')"
+
+      # release 变体 assembleRelease（Fenix 正式版）：包名 com.ella.browser，
+      # 上游默认开启 R8 minify + shrinkResources（勿传 -PdisableOptimization）。
+      # versionName 上游只认 -PversionName 属性，不传则为空，故从 upstream.lock 注入。
+      # 签名由 fetch-upstream.sh 补丁5 读 ELLA_* 环境变量注入 signingConfigs.ella。
+      - name: 构建 Ella arm64 正式版 APK
+        working-directory: upstream/mobile/android/fenix
+        env:
+          ELLA_KEYSTORE_PASSWORD: ${{ secrets.ELLA_KEYSTORE_PASSWORD }}
+          ELLA_KEY_ALIAS: Ella
+          ELLA_KEY_PASSWORD: ${{ secrets.ELLA_KEYSTORE_PASSWORD }}
+          ELLA_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          ./gradlew :app:assembleRelease \
+            -PversionName="$ELLA_VERSION" \
+            --parallel --max-workers=4 --build-cache --configure-on-demand \
+            -x lint -x test \
+            --stacktrace
+
+      - name: 校验 APK
+        id: verify
+        env:
+          ELLA_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          apk="$(find upstream -path '*outputs/apk/release*' -name '*.apk' | sort | head -1)"
+          test -n "$apk"
+          echo "APK 路径：$apk"
+          ls -lh "$apk"
+          aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort | tail -1)"
+          badging="$("$aapt2" dump badging "$apk")"
+          echo "$badging" | head -5
+          echo "$badging" | grep -q "package: name='com.ella.browser'" || {
+            echo "::error::包名不一致：期望 com.ella.browser"; exit 1; }
+          echo "$badging" | grep -q "versionName='$ELLA_VERSION'" || {
+            echo "::error::版本号不一致：期望 $ELLA_VERSION"; exit 1; }
+          if echo "$badging" | grep -q 'application-debuggable'; then
+            echo "::error::APK 是 debuggable，不是正式版"; exit 1
+          fi
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)"
+          certs="$("$apksigner" verify --print-certs "$apk")"
+          echo "$certs" | head -5
+          if ! echo "$certs" | grep -q 'CN=Ella'; then
+            echo "::error::签名不一致：APK 证书不是 CN=Ella，拒绝发行（可能签名未配置或 Secret 填错）"
+            exit 1
+          fi
+          echo "签名校验通过：CN=Ella"
+          unzip -l "$apk" | grep -E 'lib/[^/]+/' | awk '{print $4}' | cut -d/ -f2 | sort -u
+          apk_name="Ella-$ELLA_VERSION-arm64-v8a.apk"
+          cp "$apk" "$apk_name"
+          apk_file="Ella-Stable-v$ELLA_VERSION-arm64-v8a.zip"
+          zip -9 "$apk_file" "$apk_name"
+          sha256="$(sha256sum "$apk_file" | cut -d' ' -f1)"
+          echo "SHA256：$sha256"
+          echo "apk_file=$apk_file" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+      - name: 发行到 GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ELLA_VERSION: ${{ steps.version.outputs.version }}
+          APK_FILE: ${{ steps.verify.outputs.apk_file }}
+          APK_SHA256: ${{ steps.verify.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          date_tag="$(date -u +%Y%m%d)"
+          tag="ella-v$ELLA_VERSION-$date_tag-$GITHUB_RUN_NUMBER"
+          title="Ella $ELLA_VERSION ($date_tag #$GITHUB_RUN_NUMBER)"
+          # 发行说明取仓库根 RELEASE_NOTES.md，每次发行前更新本次改动；
+          # 包名版本签名等固定信息由工作流追加在说明尾部。
+          test -s RELEASE_NOTES.md || {
+            echo "::error::缺 RELEASE_NOTES.md，发行前请先更新本次改动说明"; exit 1; }
+          cp RELEASE_NOTES.md release-notes.md
+          cat >> release-notes.md <<EOF
+
+          ## 构建信息
+
+          - 版本：$ELLA_VERSION
+          - 包名：com.ella.browser
+          - 签名：CN=Ella（固定签名，可覆盖升级）
+          - 提交：$GITHUB_SHA
+          - SHA256：$APK_SHA256
+          EOF
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" "$APK_FILE" --clobber
+            gh release edit "$tag" --title "$title" --notes-file release-notes.md
+          else
+            gh release create "$tag" "$APK_FILE" \
+              --title "$title" --notes-file release-notes.md --target "$GITHUB_SHA"
+          fi
+          echo "已发行：$tag"
